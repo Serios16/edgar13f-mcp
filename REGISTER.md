@@ -5,7 +5,9 @@ at the next stage gate review.
 
 ## DECISION NEEDED
 
-None open.
+| ID | Opened | Question | Status |
+|---|---|---|---|
+| DN1 | 2026-12-16 | Stage 7 (redaction off by default, ruling D4) is stopped at brief task 6: the contract mentions redaction. `contracts/CONTRACTS_ADDENDUM_A.md` line 12 (section "Common rules") reads "Redaction (CLAUDE.md rule 2) is applied before any filter." It is the only mention under `contracts/` (`CONTRACTS.md`, `tools.schema.json` and `PREREG_COMMITMENT.md` have none). The sentence points at CLAUDE.md rule 2, so replacing rule 2 changes what the contract says by reference. Owner to choose: (a) the sentence stands unedited and is read as "when redaction is on (`EDGAR13F_REDACT=on`), it is applied before any filter; when off, no row is redacted" (no change under `contracts/`); or (b) the owner amends the addendum (a one-time exception to hard rule 1, as N2 was; the file's SHA-256 95bf9772...ca462 would change). Until this is answered nothing of D4 is implemented: `src/`, tests, CI, version strings, README, `skills/`, `server.json`, `PUBLISHING.md` and CLAUDE.md rule 2 are unchanged, and redaction is still ON by default (v1.2.2 behaviour). | OPEN |
 
 ## GATES (REPORTED by the evaluator; aggregates only)
 
@@ -19,8 +21,10 @@ None open.
 | Known over-matches | Every "SPDR S&P ..." fund (any SPDR fund naming S&P); bonds of trust/fund-named issuers whose class title carries a ".500" coupon. D2 stands: the list is never narrowed. |
 | v1.2 gate | Pre-registered in the stage-4 brief (2026-10-02), before any stage-4 work: tag v1.2.0 only if gate 4, run on the merged commit, passes every primary gate with generated >= 698/700 and 0 leaks. |
 | Gate 4 | Gate 4 PASS on f7ee806 -> v1.2.0; aggregates identical to gates 1-3. LLM-in-the-loop eval: edgar13f 160/160, EdgarTools 105/160. |
-| v1.2.1 gate (R2) | Stated in the stage-5 brief (2026-10-15), before any stage-5 work: if src/ changes at all, tag v1.2.1 only if gate 5 on the merged commit passes every primary gate with generated >= 698/700 and 0 leaks. src/ changed (fix F18), so the gate applies; by ruling the version strings are already 1.2.1, so the commit gate 5 grades is the release. Open. |
+| v1.2.1 gate (R2) | Stated in the stage-5 brief (2026-10-15), before any stage-5 work: if src/ changes at all, tag v1.2.1 only if gate 5 on the merged commit passes every primary gate with generated >= 698/700 and 0 leaks. src/ changed (fix F18), so the gate applies; by ruling the version strings are already 1.2.1, so the commit gate 5 grades is the release. |
+| Gate 5 | Gate 5 PASS on cc61944 (v1.2.1). (Row corrected 2026-12-16 on the owner's instruction; the v1.2.1 gate row above no longer reads "Open".) |
 | v1.2.2 | No gate (owner ruling S3, 2026-10-18): the only change under `src/` since v1.2.1 is the version string, so answers cannot change (`reports/artifacts/src_diff_stage6.txt`). |
+| v2.0.0 gate | Pre-registered by the owner on 2026-12-10, before any stage-7 work: tag v2.0.0 only if Gate 6 (eval repo), run on the merged commit with redact=default, passes. The owner runs it; the eval repo is not visible to the implementer. Not yet applicable: stage 7 is stopped at DN1. |
 
 ## RULINGS (orchestrator; D1-D3 2026-09-29, recorded before any grader result existed; N1, N2 2026-10-02)
 
@@ -50,6 +54,12 @@ None open.
 | S1 | P16: add the console script `edgar13f-mcp = "edgar13f.server:main"` next to `edgar13f-server` (both kept). `server.json` keeps `runtimeHint: uvx`. Done: `pyproject.toml`; `tests/unit/test_console_scripts.py`; `reports/artifacts/uvx_entrypoint_stage6.txt`. |
 | S2 | P14 un-deferred: the release workflow `.github/workflows/publish.yml` is added now. It publishes only when the owner publishes a GitHub release and approves the `pypi` environment. This adds `id-token: write` to the `pypi` and `registry` jobs only (top-level `permissions: {}`); `invariants.yml` is unchanged. Done. |
 | S3 | Version 1.2.2. The only change under `src/` is the version string, so no gate. Done (A41). |
+
+## RULINGS, stage 7 (owner; recorded 2026-12-16)
+
+| ID | Date | Ruling | Status |
+|---|---|---|---|
+| D4 | 2026-12-09 | The personal study that required redaction was voided on 2026-10-02 and the owner's price blind is lifted. Redaction becomes opt-in: OFF by default, on only when `EDGAR13F_REDACT` is exactly `on`; unset or `off` means off; any other value is a startup error. The blocklist itself is unchanged and never narrowed (D2 stands when redaction is on). CLAUDE.md hard rule 2 is to be replaced with the owner's text from the stage-7 brief. | Recorded, NOT implemented: blocked by DN1. CLAUDE.md rule 2 still carries the stage-3 text. |
 
 ## ASSUMED
 
