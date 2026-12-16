@@ -18,7 +18,7 @@ from tests.conftest import REPO
 
 SCHEMA = "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json"
 NAME = re.compile(r"^[a-zA-Z0-9.-]+/[a-zA-Z0-9._-]+$")  # ServerDetail.name pattern in that schema
-# Only these may be advertised: never the redaction switch (rule 2: an end-user setting) or the fixture hook.
+# Only these are advertised: not the redaction switch (an end-user setting, off by default; P18) or the fixture hook.
 ADVERTISED = {"SEC_USER_AGENT", "EDGAR13F_AGENT_MODE", "EDGAR13F_CACHE_DIR"}
 
 

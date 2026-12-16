@@ -1,20 +1,27 @@
-"""Blocklist invariants (hard rule 2), proven on synthetic rows only.
+"""Blocklist invariants (hard rule 2 as amended by owner ruling D4), proven on synthetic rows.
 
-No real blocklisted row is ever loaded here: the synthetic rows below are
-invented, carry zero values, and exist only to prove redaction.
+Redaction is opt-in since v2.0.0: every invariant test here runs with EDGAR13F_REDACT=on
+(the autouse fixture below); the switch tests set other values themselves. The synthetic rows
+are invented, carry zero values, and exist only to prove redaction.
 """
 
 from __future__ import annotations
 
 import json
-import re
+import os
+import subprocess
+import sys
 from pathlib import Path
+
+import anyio
+from mcp.client.session import ClientSession
+from mcp.client.stdio import StdioServerParameters, stdio_client
 
 import pytest
 
 from edgar13f import blocklist, parse, server, tools
 from edgar13f.rules import Filing
-from edgar13f.sources import EdgarSource
+from edgar13f.sources import EdgarSource, FixtureSource
 from tests.conftest import REPO
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
@@ -64,6 +71,12 @@ KEPT = [
     ("ENERGY TRANSFER L P", "COM UT LTD PTN", "29273V100"),
     ("NEXTERA ENERGY INC", "COM", "65339F101"),
 ]
+
+
+@pytest.fixture(autouse=True)
+def _redaction_on(_no_network, monkeypatch):
+    """Every invariant below is a statement about redaction ON (conftest starts each test unset = off)."""
+    monkeypatch.setenv("EDGAR13F_REDACT", "on")
 
 
 def infotable_xml(rows) -> bytes:
@@ -130,6 +143,9 @@ def _fixture_row_files():
     return sorted(FIXTURES.glob("**/rows/*.json"))  # recorded and synthetic
 
 
+# Since ruling D4 fixtures MAY contain blocklisted rows; the recorded ones were not re-recorded and
+# still hold none. These two tests pin that fact: it is why the v1.0 golden responses are the same
+# with redaction on, off and unset (tests/unit/test_golden.py).
 def test_fixtures_contain_no_blocklisted_rows():
     files = _fixture_row_files()
     assert files, "no fixtures found"
@@ -176,15 +192,15 @@ def test_submission_text_not_fetched_when_infotable_found(tmp_path):
     assert not any(u.endswith(".txt") for u in fetched)
 
 
-# ---------------------------------------------------------------- stage 3 (a): the EDGAR13F_REDACT switch
-# Redaction is ON unless the variable is exactly "off". Tests of "off" use the invented rows
-# above (zero values, made-up CUSIPs) served by a fake client: never live SEC data, never
-# recorded fixtures. Only counts are asserted; no row is printed.
+# ---------------------------------------------------------------- the EDGAR13F_REDACT switch (ruling D4, v2.0.0)
+# OFF by default. Exactly "on" redacts; unset or exactly "off" does not; any other value is an
+# error (the server exits at startup). Synthetic rows only; only counts are asserted.
 
 ACC = "0000000001-25-000009"
 FILING = Filing(cik="1", accession_number=ACC, form_type="13F-HR", filing_date="2025-02-14",
                 period_of_report="2024-12-31", primary_doc="primary_doc.xml")
-NOT_OFF = [None, "", "on", "ON", "OFF", "Off", " off", "off ", "0", "false", "no", "disabled", "of"]
+INVALID = ["", "ON", "On", "OFF", "Off", " on", "on ", " off", "off ", "0", "1", "true", "false", "yes", "no",
+           "enabled", "disabled", "of", "o"]
 
 
 class _Synthetic:
@@ -207,31 +223,47 @@ def _set(monkeypatch, value):
         monkeypatch.setenv("EDGAR13F_REDACT", value)
 
 
-@pytest.mark.parametrize("value", NOT_OFF, ids=repr)
-def test_redaction_on_unless_exactly_off(monkeypatch, tmp_path, value):
+@pytest.mark.parametrize("value", [None, "off"], ids=repr)
+def test_default_and_off_return_every_synthetic_row_in_a_separate_cache(monkeypatch, tmp_path, value):
     _set(monkeypatch, value)
-    assert blocklist.redacting() is True
-    rows = EdgarSource(_Synthetic(), tmp_path).rows(FILING)
-    assert survivors(rows) == [] and len(rows) == len(KEPT)
-    assert (tmp_path / "rows" / f"{ACC}.json").exists() and not (tmp_path / "rows-unredacted").exists()
-
-
-def test_off_keeps_every_synthetic_row_in_a_separate_cache(monkeypatch, tmp_path):
-    _set(monkeypatch, "off")
     assert blocklist.redacting() is False
     rows = EdgarSource(_Synthetic(), tmp_path).rows(FILING)
     assert len(survivors(rows)) == len(BLOCKED) and len(rows) == len(BLOCKED) + len(KEPT)
     assert (tmp_path / "rows-unredacted" / f"{ACC}.json").exists() and not (tmp_path / "rows").exists()
 
 
-def test_cache_written_with_off_is_never_read_with_redaction_on(monkeypatch, tmp_path):
-    _set(monkeypatch, "off")
+def test_on_drops_every_synthetic_blocked_row(monkeypatch, tmp_path):
+    _set(monkeypatch, "on")
+    assert blocklist.redacting() is True
+    rows = EdgarSource(_Synthetic(), tmp_path).rows(FILING)
+    assert survivors(rows) == [] and len(rows) == len(KEPT)
+    assert (tmp_path / "rows" / f"{ACC}.json").exists() and not (tmp_path / "rows-unredacted").exists()
+
+
+@pytest.mark.parametrize("value", INVALID, ids=repr)
+def test_any_other_value_is_an_error(monkeypatch, tmp_path, value):
+    _set(monkeypatch, value)
+    with pytest.raises(ValueError, match="EDGAR13F_REDACT"):
+        blocklist.redacting()
+    with pytest.raises(ValueError):
+        EdgarSource(_Synthetic(), tmp_path)
+    with pytest.raises(ValueError):
+        FixtureSource(tmp_path)
+    with pytest.raises(SystemExit) as exit_:
+        server.main()
+    assert exit_.value.code not in (0, None) and "EDGAR13F_REDACT" in str(exit_.value.code)
+    assert not (tmp_path / "rows").exists() and not (tmp_path / "rows-unredacted").exists()
+
+
+@pytest.mark.parametrize("first,then", [("off", "on"), (None, "on"), ("on", None), ("on", "off")], ids=repr)
+def test_cache_written_under_one_setting_is_never_read_under_the_other(monkeypatch, tmp_path, first, then):
+    _set(monkeypatch, first)
     EdgarSource(_Synthetic(), tmp_path).rows(FILING)
-    _set(monkeypatch, None)
+    _set(monkeypatch, then)
     client = _Synthetic()
     rows = EdgarSource(client, tmp_path).rows(FILING)
-    assert survivors(rows) == [] and len(rows) == len(KEPT)
-    assert any(u.endswith("infotable.xml") for u in client.asked)  # re-read and redacted, not taken from cache
+    assert len(survivors(rows)) == (0 if then == "on" else len(BLOCKED))
+    assert any(u.endswith("infotable.xml") for u in client.asked)  # read again, not taken from the other cache
 
 
 def test_parse_default_redacts_whatever_the_switch(monkeypatch):
@@ -242,42 +274,77 @@ def test_parse_default_redacts_whatever_the_switch(monkeypatch):
 
 
 def test_planted_failure_switch_ignored_is_detected(monkeypatch, tmp_path):
-    _set(monkeypatch, "off")
-    monkeypatch.setattr(blocklist, "redacting", lambda: True)  # a switch that does nothing
+    _set(monkeypatch, "on")
+    monkeypatch.setattr(blocklist, "redacting", lambda: False)  # an "on" that does nothing
     rows = EdgarSource(_Synthetic(), tmp_path).rows(FILING)
-    assert len(survivors(rows)) != len(BLOCKED)  # the "off" test above would fail
+    assert len(survivors(rows)) == len(BLOCKED)  # test_on_drops_... would fail
 
 
-def test_server_refuses_off_with_a_fixture_dir(monkeypatch, tmp_path):
-    _set(monkeypatch, "off")
-    monkeypatch.setenv("EDGAR13F_FIXTURE_DIR", str(tmp_path))  # empty dir: no recorded fixture is read
-    with pytest.raises(SystemExit):
-        server.make_source()
+# Fixtures may now hold blocklisted rows (ruling D4). This synthetic fixture dir is written to
+# tmp_path at test time (nothing is committed) and served by FixtureSource / the real stdio server.
+
+def _blocked_fixture_dir(root: Path) -> Path:
+    rows = parse.parse_infotable(infotable_xml(BLOCKED + KEPT), ACC, redact=False)
+    (root / "1" / "rows").mkdir(parents=True)
+    filing = {**FILING.to_json(), "filing_manager_name": "SYNTHETIC MANAGER"}
+    (root / "1" / "filings.json").write_text(json.dumps({"cik": "1", "filings": [filing]}))
+    (root / "1" / "rows" / f"{ACC}.json").write_text(json.dumps(rows))
+    return root
 
 
-SETS_SWITCH = re.compile(r"""EDGAR13F_REDACT\s*[=:]|setenv\(\s*["']EDGAR13F_REDACT|["']EDGAR13F_REDACT["']\s*[]:,]""")
+@pytest.mark.parametrize("value,blocked", [(None, len(BLOCKED)), ("off", len(BLOCKED)), ("on", 0)], ids=repr)
+def test_fixture_source_follows_the_switch(monkeypatch, tmp_path, value, blocked):
+    _set(monkeypatch, value)
+    out = tools.call(FixtureSource(_blocked_fixture_dir(tmp_path)), "get_holdings_as_of", HOLD)
+    assert out["status"] == "ok" and len(survivors(out["holdings"])) == blocked
+    assert len(out["holdings"]) == blocked + len(KEPT)
 
 
-def test_no_ci_job_test_or_tool_sets_the_switch():
-    allowed = {"tests/conftest.py", "tests/invariants/test_blocklist.py"}
-    hits = []
-    for pattern in (".github/workflows/*", "tests/**/*.py", "tests/**/*.sh"):
-        for path in REPO.glob(pattern):
-            rel = str(path.relative_to(REPO))
-            if path.is_file() and rel not in allowed and SETS_SWITCH.search(path.read_text()):
-                hits.append(rel)
-    assert hits == []
+def _server_env(tmp_path, value) -> dict:
+    env = {k: v for k, v in os.environ.items() if k not in ("EDGAR13F_REDACT", "SEC_USER_AGENT", "EDGAR13F_AGENT_MODE")}
+    env.update(EDGAR13F_FIXTURE_DIR=str(tmp_path / "fx"), EDGAR13F_CACHE_DIR=str(tmp_path / "cache"))
+    if value is not None:
+        env["EDGAR13F_REDACT"] = value
+    return env
 
 
-@pytest.mark.parametrize("line", ['  EDGAR13F_REDACT: "off"', "EDGAR13F_REDACT=off python -m edgar13f.server",
-                                  'monkeypatch.setenv("EDGAR13F_REDACT", "off")', 'env={"EDGAR13F_REDACT": "off"}',
-                                  'os.environ["EDGAR13F_REDACT"] = "off"'])
-def test_planted_switch_settings_are_detected(line):
-    assert SETS_SWITCH.search(line)
+async def _stdio_holdings(env, arguments):
+    params = StdioServerParameters(command=sys.executable, args=["-m", "edgar13f.server"], env=env)
+    async with stdio_client(params) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            return json.loads((await session.call_tool("get_holdings_as_of", arguments)).content[0].text)
 
 
-# Stage 4 (Addendum A): redaction comes before every new filter, and find_manager leaves out
-# candidates whose EDGAR names match the blocklist. Synthetic rows and invented entities only.
+# The CI guard (replaces the v1 ban on naming the switch in tests): the real server process, started
+# the way a client starts it, must drop every blocked row when EDGAR13F_REDACT=on and only then.
+@pytest.mark.parametrize("value,blocked", [("on", 0), (None, len(BLOCKED)), ("off", len(BLOCKED))], ids=repr)
+def test_ci_guard_on_path_drops_rows_over_stdio(tmp_path, value, blocked):
+    _blocked_fixture_dir(tmp_path / "fx")
+    out = anyio.run(_stdio_holdings, _server_env(tmp_path, value), HOLD)
+    assert out["status"] == "ok" and len(survivors(out["holdings"])) == blocked
+    assert len(out["holdings"]) == blocked + len(KEPT)
+
+
+def test_ci_guard_can_fail_and_is_run_by_ci(monkeypatch, tmp_path):
+    monkeypatch.setattr(blocklist, "is_blocked", lambda *a: False)  # a blocklist that drops nothing
+    out = tools.call(FixtureSource(_blocked_fixture_dir(tmp_path)), "get_holdings_as_of", HOLD)
+    assert len(survivors(out["holdings"])) == len(BLOCKED)  # the "on" assertion above would fail
+    workflow = (REPO / ".github" / "workflows" / "invariants.yml").read_text()
+    assert "python -m pytest -q tests/invariants/test_blocklist.py" in workflow
+
+
+@pytest.mark.parametrize("value", ["ON", "", "1", " off"], ids=repr)
+def test_server_process_exits_non_zero_with_a_clear_stderr_message_on_an_invalid_value(tmp_path, value):
+    _blocked_fixture_dir(tmp_path / "fx")
+    done = subprocess.run([sys.executable, "-m", "edgar13f.server"], env=_server_env(tmp_path, value),
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+    assert done.returncode != 0 and done.stdout == ""
+    assert done.stderr.strip() == f'edgar13f: EDGAR13F_REDACT must be "on" or "off" (unset means off), not {value!r}'
+
+
+# Stage 4 (Addendum A) and ruling D5: with redaction on it comes before every filter; find_manager
+# returns entity names unfiltered (ruling N1). Synthetic rows and invented entities only.
 
 class _SyntheticManager:
     """get_holdings_as_of over the synthetic filing above, rows read through EdgarSource."""
@@ -303,6 +370,22 @@ def test_new_filters_never_see_redacted_rows(tmp_path, extra):
     assert survivors([{"cusip": c} for c in out.get("matched_cusips", [])]) == []
     if "max_positions" in extra and "issuer" not in extra:
         assert out["total_positions"] == len(KEPT)
+
+
+def test_on_issuer_filter_on_a_blocked_cusip_returns_nothing(tmp_path):
+    """Ruling D5 (Addendum A line 12: redaction before any filter). The five "SYNTHETIC HOLDING" rows
+    have neutral names and are blocked by CUSIP alone; an issuer filter that names them finds nothing."""
+    by_cusip = [c for n, _, c in BLOCKED if n.startswith("SYNTHETIC HOLDING")]
+    assert len(by_cusip) == 5 and not any(blocklist.is_blocked(n, t, None) for n, t, c in BLOCKED if c in by_cusip)
+    for extra in ({}, {"cusip": by_cusip}, {"max_positions": 5}):
+        out = tools.call(_SyntheticManager(tmp_path), "get_holdings_as_of", {**HOLD, "issuer": "synthetic holding", **extra})
+        assert out["status"] == "ok" and out["holdings"] == [] and out["matched_cusips"] == []
+
+
+def test_the_same_issuer_filter_finds_them_with_redaction_off(monkeypatch, tmp_path):
+    _set(monkeypatch, None)  # default: shows the D5 test above can fail
+    out = tools.call(_SyntheticManager(tmp_path), "get_holdings_as_of", {**HOLD, "issuer": "synthetic holding"})
+    assert len(out["holdings"]) == 5 and len(survivors(out["holdings"])) == 5
 
 
 def test_agent_mode_never_sees_redacted_rows(tmp_path, monkeypatch):

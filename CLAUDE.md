@@ -4,18 +4,7 @@ HARD RULES (breaking any = stop and report)
    looks wrong or ambiguous, log DECISION NEEDED in REGISTER.md and
    stop work on that part. Never call add_repo or list_repos; work
    only in this repository.
-2. Blocklist: before any other processing, redact every holdings row
-   for gold ETFs/trusts, US energy sector ETFs, S&P 500 index
-   funds/ETFs (e.g. IAU, XLE, VOO and equivalents) and UCITS copies.
-   Match issuer-name patterns + CUSIPs, case-insensitive; over-dropping
-   is fine, under-dropping is not. Never output, log, commit or display
-   such rows, their values, or any price. Fixtures must not contain
-   them. Prove it with synthetic-row tests.
-   Switch (end users only): redaction is ON unless the environment
-   variable EDGAR13F_REDACT is exactly "off". Default: ON. Never run
-   the server with "off" against live SEC data or recorded fixtures,
-   in any session or CI job; tests of "off" use synthetic rows only.
-   The default list is never narrowed (ruling D2).
+2. Blocklist (optional; owner ruling D4, 2026-12-09). Redaction is OFF by default. When the environment variable EDGAR13F_REDACT is exactly "on", redact every holdings row for gold ETFs/trusts, US energy sector ETFs, S&P 500 index funds/ETFs (e.g. IAU, XLE, VOO and equivalents) and UCITS copies, before any other processing. Unset or "off" means off; any other value is a startup error. When on: match issuer-name patterns + CUSIPs, case-insensitive; over-dropping is fine, under-dropping is not; such rows and their values are never output; prove it with synthetic-row tests. The list is never narrowed (ruling D2). Fixtures may contain these rows.
 3. SEC fair access: User-Agent from $SEC_USER_AGENT; <= 5 req/s global;
    exponential backoff on 403/429 and on HTML error pages returned in
    place of data (treat as retryable); on-disk cache. If sec.gov is

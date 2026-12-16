@@ -153,7 +153,7 @@ def sizes(root: Path, cik: str, prev: str, period: str, as_of: str) -> dict:
 
 def main() -> None:
     if not blocklist.redacting():
-        sys.exit("refusing to run with redaction switched off (CLAUDE.md rule 2)")
+        sys.exit("this tool measures redacted output: run it with EDGAR13F_REDACT=on")
     p = argparse.ArgumentParser()
     p.add_argument("--ciks", required=True)
     p.add_argument("--root", type=Path, required=True, help="cache root outside the repository")

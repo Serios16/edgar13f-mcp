@@ -35,7 +35,7 @@ def quarter_end(day: dt.date) -> str:
 
 def main() -> None:
     if not blocklist.redacting():
-        sys.exit("refusing to run with redaction switched off (CLAUDE.md rule 2)")
+        sys.exit("this tool measures redacted output: run it with EDGAR13F_REDACT=on")
     p = argparse.ArgumentParser()
     p.add_argument("--cache", type=Path, required=True)
     p.add_argument("--n", type=int, default=150)

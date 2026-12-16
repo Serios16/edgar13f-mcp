@@ -7,16 +7,16 @@
 | `src/edgar13f/__init__.py` | Package version and the mandatory `DISCLAIMER` string (§5.1). |
 | `src/edgar13f/config.py` | Cache dir resolution (`$EDGAR13F_CACHE_DIR` → `$XDG_CACHE_HOME/edgar13f` or `~/.cache/edgar13f` → per-user temp dir), `$SEC_USER_AGENT`, atomic JSON writes in the cache, `sweep_stale_temp` (removes temporary files of processes killed between write and rename; stage 5 F18). |
 | `src/edgar13f/sec_client.py` | Only code that talks to sec.gov: User-Agent, ≤5 req/s cross-process limiter, exponential backoff (403/429/5xx/network/truncated body (`IncompleteRead`, P7)/HTML-instead-of-data), on-disk cache, optional request headers (Range; 206 accepted, never cached), `requests.log`. |
-| `src/edgar13f/blocklist.py` | Hard rule 2: issuer-name/title patterns + CUSIP list; `is_blocked()`; `redacting()` (ON unless `$EDGAR13F_REDACT` is exactly `off`). |
-| `src/edgar13f/parse.py` | Cover-page parser and information-table parser; the blocklist is applied to each row before any other field is read (result memoised per table); `redact=False` only when `EdgarSource` passes the switch. |
+| `src/edgar13f/blocklist.py` | Hard rule 2: issuer-name/title patterns + CUSIP list; `is_blocked()`; `redacting()` (owner ruling D4: True only when `$EDGAR13F_REDACT` is exactly `on`; unset or `off` → False; any other value raises `ValueError`). |
+| `src/edgar13f/parse.py` | Cover-page parser and information-table parser; with `redact=True` the blocklist is applied to each row before any other field is read (result memoised per table); `EdgarSource` passes the switch (False by default since v2.0.0). |
 | `src/edgar13f/rules.py` | `Filing` record, §3 `visible()` (single enforcement point), §4 `resolve()` (base + supplements), §5.2 filing record. |
-| `src/edgar13f/sources.py` | `EdgarSource` (sweeps stale temporary files at start; submissions JSON → filings, primary_doc.xml → cover, index.json + info table → redacted rows cached as JSON; with requested periods, only the pages and covers that can bear on them, REGISTER A17; rows parsed with redaction off cached apart in `rows-unredacted/`; `directory` = `managers.EdgarDirectory`) and `FixtureSource` (offline; `directory` = `FixtureDirectory`, names and 13F dates from the fixture filings). |
+| `src/edgar13f/sources.py` | `EdgarSource` (sweeps stale temporary files at start; submissions JSON → filings, primary_doc.xml → cover, index.json + info table → rows cached as JSON; with requested periods, only the pages and covers that can bear on them, REGISTER A17; rows parsed with redaction off (the default) cached in `rows-unredacted/`, with it on in `rows/`; `directory` = `managers.EdgarDirectory`) and `FixtureSource` (offline; drops blocklisted fixture rows first when redaction is on; `directory` = `FixtureDirectory`, names and 13F dates from the fixture filings). |
 | `src/edgar13f/validate.py` | §2 input conventions and §6 decline precedence for argument-level reasons; Addendum A parameters (`issuer`, `max_positions`, `period` on `list_13f_filings`, `find_manager` arguments). |
 | `src/edgar13f/narrow.py` | Addendum A1/A2/A5 after §4 and redaction: `issuer` filter (AND `cusip`), `matched_cusips`, `max_positions` ordering and cut (`total_positions`, `truncated`, `order`), agent mode (`$EDGAR13F_AGENT_MODE` exactly `on` → `max_positions=50`, `auto_limited`). |
 | `src/edgar13f/managers.py` | Addendum A4 `find_manager`: ordering (13F filers first, then current name), `has_13f_filings` through `rules.visible`, names unfiltered (ruling N1); `EdgarDirectory` (EDGAR CIK lookup file for names, quarterly `full-index/form.gz` prefixes → earliest 13F date per CIK, submissions JSON for current names). |
 | `src/edgar13f/tools.py` | The four tools (§1, §5, §6; A3, A4): envelopes, declines, consolidation for `diff_holdings`, `period` filter for `list_13f_filings`. |
 | `src/edgar13f/schemas.py` | Tool input schemas advertised over MCP (inlined from `contracts/tools.schema.json`, plus Addendum A parameters and `find_manager`; descriptions per A6). |
-| `src/edgar13f/server.py` | MCP stdio server on the low-level SDK 2.x `Server`; `python -m edgar13f.server` / `edgar13f-server`; refuses `EDGAR13F_REDACT=off` with a fixture dir. |
+| `src/edgar13f/server.py` | MCP stdio server on the low-level SDK 2.x `Server`; `python -m edgar13f.server` / `edgar13f-server`; `main()` checks `EDGAR13F_REDACT` first: an invalid value is reported on stderr and the process exits with status 1. |
 
 ## Data flow
 
@@ -26,7 +26,7 @@ MCP client ──stdio──> server.py ──> tools.call(name, args)
                                       │ source.filings(cik, as_of, periods)  (EdgarSource | FixtureSource)
                                       │ rules.visible_filings()       (§3 filter; unknown_cik if empty)
                                       │ rules.resolve()               (§4 base + supplements, notice_only / not_yet_filed)
-                                      │ source.rows(filing)           (info-table rows, already redacted)
+                                      │ source.rows(filing)           (info-table rows; blocklist already applied if EDGAR13F_REDACT=on)
                                       └ JSON envelope + DISCLAIMER → CallToolResult(text + structuredContent, isError=false)
 
 EdgarSource.filings: sec_client.get(data.sec.gov/submissions/CIK##########.json [+ older pages])
@@ -34,8 +34,8 @@ EdgarSource.filings: sec_client.get(data.sec.gov/submissions/CIK##########.json 
                      (periods given: only pages ending on/after the earliest period, more only while no
                       13F is visible; covers only for filings dated on/after it or indexed to a period asked)
 EdgarSource.rows:    sec_client.get(index.json) → info-table XML (store=False, never cached raw)
-                     → parse.parse_infotable (blocklist first) → cache/rows/<accession>.json
-                       (EDGAR13F_REDACT=off: no blocklist, cache/rows-unredacted/<accession>.json)
+                     → parse.parse_infotable → cache/rows-unredacted/<accession>.json   (default: redaction off)
+                       (EDGAR13F_REDACT=on: blocklist first, cache/rows/<accession>.json)
 get_holdings_as_of / diff_holdings rows → narrow.keep (cusip AND issuer) → narrow.holdings / narrow.changes
                      (max_positions or agent mode: order, cut, total_positions/truncated/order/auto_limited)
 find_manager:        EdgarDirectory.search (cik-lookup-data.txt, daily) → first_13f (full-index/YYYY/QTRn/form.gz,
@@ -61,7 +61,7 @@ find_manager:        EdgarDirectory.search (cik-lookup-data.txt, daily) → firs
 | §5.4 consolidation, change types, earlier-period decline first | `tools._consolidate`, `tools.diff_holdings` | `tests/unit/test_tools.py` |
 | §6 `unknown_cik` (never filed a 13F on or before `as_of`, or no such CIK) | `tools._visible_13f` | `tests/unit/test_tools.py` |
 | Hard rule 2 blocklist | `parse._row` → `blocklist.is_blocked` | `tests/invariants/test_blocklist.py`, `tests/unit/test_restatement.py` (restatements, D2) |
-| Hard rule 2 switch (`EDGAR13F_REDACT`) | `blocklist.redacting`, `EdgarSource.__init__`, `server.make_source` | `tests/invariants/test_blocklist.py` (switch section; synthetic rows only; truth table, separate cache, planted failures, no CI/test/tool sets it), `tests/unit/test_golden.py` (unset: byte-identical to v1.0.0 on every fixture) |
+| Hard rule 2 switch (`EDGAR13F_REDACT`) | `blocklist.redacting`, `EdgarSource.__init__`, `FixtureSource.__init__`, `server.main` | `tests/invariants/test_blocklist.py` (invariants run with `on`; switch section: default/`off`/`on`/invalid value, separate caches, planted failures, the on-path CI guard over stdio, ruling D5 issuer filter on blocked CUSIPs), `tests/unit/test_golden.py` (unset and `on`: byte-identical to v1.0.0 on every fixture) |
 | Period-aware fetching (A17) | `EdgarSource.filings` | `tests/unit/test_lazy_fetch.py` (every fixture manager as an offline EDGAR, two page layouts, vs the v1.0.0 golden; unknown_cik paging; the documented limit) |
 | A0 v1 calls byte-identical (agent mode unset) | `narrow` adds nothing without new parameters | `tests/unit/test_golden.py` (3,689 calls vs v1.0.0) |
 | A1 `issuer` (substring, whitespace collapsed, AND `cusip`, `matched_cusips`) | `validate.fold`, `narrow.keep`, `narrow._matched` | `tests/unit/test_addendum.py` |
@@ -79,13 +79,13 @@ find_manager:        EdgarDirectory.search (cik-lookup-data.txt, daily) → firs
 ## Tests and checks
 
 * `tests/unit/` – unit and end-to-end (stdio) tests, all offline (`tests/conftest.py` refuses sockets and
-  unsets `EDGAR13F_REDACT` and `EDGAR13F_AGENT_MODE`). `test_restatement.py` is the §4 hardening suite;
+  unsets `EDGAR13F_REDACT` (= off, the default) and `EDGAR13F_AGENT_MODE`). `test_restatement.py` is the §4 hardening suite;
   `test_golden.py` compares every fixture response with v1.0.0; `test_lazy_fetch.py` checks period-aware
   fetching; `test_parse.py` checks the row parser against the v1.0.0 parser; `test_addendum.py` covers A0-A3,
   A5, A6; `test_find_manager.py` covers A4 and `EdgarDirectory` on a fake SEC client.
 * `tests/invariants/leakage.py`, `test_leakage.py` – leakage suite and controls.
 * `tests/invariants/test_blocklist.py` – synthetic-row blocklist proofs and fixture scan (recorded and synthetic).
-* `tests/invariants/test_blocklist.py` also holds the `EDGAR13F_REDACT` switch tests (synthetic rows only).
+* `tests/invariants/test_blocklist.py` runs its invariants with `EDGAR13F_REDACT=on` and also holds the switch tests and the on-path CI guard (synthetic rows only; its blocked-row fixture dir is written to a temp dir, never committed).
 * `tests/golden/v1_0_fixture_responses.json` – hashes of every tool response over the fixtures, written by the
   v1.0.0 source (`tests/tools/fixture_golden.py`).
 * `tests/invariants/test_lifecycle.py`, `lifecycle_server.py` – stage 5 lifecycle checks; the server is the real stdio
@@ -112,7 +112,7 @@ find_manager:        EdgarDirectory.search (cik-lookup-data.txt, daily) → firs
   MCP SDK stdio reproduction (`sdk_stdio_repro.py`, synthetic data only); stage 5: random-moment
   SIGKILL/SIGTERM probe (`kill_fuzz.py`), stdio envelope tap (`stdio_tap.py`); stage 6: `install_smoke.sh` with `WHEEL=` runs `uvx --from <wheel>` for both console
   scripts, and `license_audit.py` follows requested extras.
-* `tests/fixtures/<cik>/` – recorded, redacted EDGAR data (24 managers).
+* `tests/fixtures/<cik>/` – recorded EDGAR data (24 managers), recorded with redaction on before v2.0.0 and not re-recorded: they hold no blocklisted row.
 * `tests/fixtures/synthetic/9900000001/` – invented manager, one §4 case per period (benign rows only).
 * `tests/fixtures/section4_expected.json` – expected §4 citations for recorded edge cases, derived from
   the SEC Form 13F Data Sets metadata.

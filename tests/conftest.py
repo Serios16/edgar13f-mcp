@@ -1,6 +1,6 @@
 """Shared test setup. All tests run offline: outbound sockets are refused, and every test
-starts with EDGAR13F_REDACT unset (redaction ON) and EDGAR13F_AGENT_MODE unset. Tests of
-EDGAR13F_REDACT=off set it on synthetic rows only."""
+starts with EDGAR13F_REDACT unset (redaction OFF, the default since v2.0.0) and
+EDGAR13F_AGENT_MODE unset. The blocklist invariants set EDGAR13F_REDACT=on themselves."""
 
 from __future__ import annotations
 

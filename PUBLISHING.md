@@ -1,12 +1,12 @@
-# Publishing (owner checklist; nothing has been published)
+# Publishing (owner checklist)
 
-Nothing is published yet. Every step below needs the owner's PyPI and GitHub accounts. Labels as in
+v1.2.2 is on PyPI (REPORTED: README, stage 6 follow-up); 2.0.0 is a release candidate and is not published. Every step below needs the owner's PyPI and GitHub accounts. Labels as in
 `reports/`: REPORTED = from the sources at the end (read 2026-10-15), MEASURED = run here with the
 artifact named, REASONED = inferred.
 
 ## 0. State
 
-- Done (rulings, 2026-10-15 and 2026-10-18): the distribution is `edgar13f-mcp` 1.2.2; the import package
+- Done (rulings, 2026-10-15, 2026-10-18 and D4): the distribution is `edgar13f-mcp` 2.0.0 (release candidate); the import package
   (`edgar13f`) and the command `edgar13f-server` are unchanged; the console script `edgar13f-mcp` (P16) is
   added next to it, both pointing to `edgar13f.server:main`.
 - MEASURED: `uvx --from <wheel> edgar13f-mcp` starts and answers `initialize`; stage 5 recorded the failure
@@ -29,8 +29,10 @@ artifact named, REASONED = inferred.
 3. **GitHub environment `pypi`** (REPORTED [3]): repository Settings → Environments → New environment `pypi`;
    required reviewers: `Serios16` (leave "Prevent self-review" off, since the owner is the only reviewer);
    under deployment branches and tags add a tag rule `v*`.
-4. **Merge the stage-6 pull request**, then publish the release `v1.2.2` from `main`: Releases → Draft a new
-   release → create the tag `v1.2.2` on `main` → Publish release. The `build` job fails unless the tag equals
+4. **Merge the stage-7 pull request, then run Gate 6 on the merged commit with redact=default** (v2.0.0 gate,
+   pre-registered 2026-12-10, REGISTER). Only if it passes, publish the release `v2.0.0` from `main`: Releases →
+   Draft a new release → create the tag `v2.0.0` on `main` → Publish release. Steps 1 to 3 were needed once, for
+   the first release. 2.0.0 changes the default (redaction off): say so in the release notes. The `build` job fails unless the tag equals
    `v` + the `pyproject.toml` version + both `server.json` versions.
 5. **Approve** the `pypi` environment deployment when the workflow run asks for it (Actions → publish). Only
    after that does the `pypi` job upload; the `registry` job then waits (at most 10 minutes) until PyPI serves
@@ -38,7 +40,7 @@ artifact named, REASONED = inferred.
 6. **Verify**:
    - `SEC_USER_AGENT="Your Name your.email@example.com" uvx edgar13f-mcp` starts a stdio server (stop it with Ctrl-D);
    - `curl "https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.Serios16/edgar13f-mcp"`
-     lists version 1.2.2.
+     lists version 2.0.0.
 
 If only the `registry` job fails after PyPI succeeded (the registry is in preview [1]), re-run the failed job
 from the Actions page; PyPI does not accept the same version twice, so never re-run `pypi` for a version that is
@@ -76,7 +78,7 @@ marker, `server.json` name, versions and description length in step.
 - MEASURED: `validate` also accepted `registryBaseUrl: https://pypi.example.org`, so it checks the
   schema, not ownership or the official-registry rules; a real check happens only at `publish`
   (`reports/artifacts/server_json_validation_stage5.txt`).
-- Not advertised: `EDGAR13F_REDACT` (the redaction switch stays an end-user setting, default ON) and
+- Not advertised: `EDGAR13F_REDACT` (the redaction switch, default OFF since 2.0.0; advertising it is proposal P18) and
   `EDGAR13F_FIXTURE_DIR` (test hook).
 - Bump `version` and `packages[0].version` with every release: `tests/unit/test_server_json.py` fails otherwise, and the
   `build` job of `publish.yml` refuses a release whose tag differs from either.

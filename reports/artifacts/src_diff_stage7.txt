@@ -1,0 +1,156 @@
+$ git diff --stat main -- src/   (stage 7, 2026-12-16)
+ src/edgar13f/__init__.py  |  2 +-
+ src/edgar13f/blocklist.py | 28 +++++++++++++++++-----------
+ src/edgar13f/parse.py     |  7 ++++---
+ src/edgar13f/server.py    | 10 ++++++----
+ src/edgar13f/sources.py   | 11 ++++++++---
+ 5 files changed, 36 insertions(+), 22 deletions(-)
+
+$ git diff main -- src/
+diff --git a/src/edgar13f/__init__.py b/src/edgar13f/__init__.py
+index 9c147fe..14ca13e 100644
+--- a/src/edgar13f/__init__.py
++++ b/src/edgar13f/__init__.py
+@@ -1,5 +1,5 @@
+ """edgar13f: MCP server over SEC Form 13F-HR filings (see contracts/CONTRACTS.md)."""
+ 
+-__version__ = "1.2.2"
++__version__ = "2.0.0"
+ 
+ DISCLAIMER = "13F reports long positions only; data may lag the period end by up to 45 days."
+diff --git a/src/edgar13f/blocklist.py b/src/edgar13f/blocklist.py
+index 5a9cf2b..2225b0b 100644
+--- a/src/edgar13f/blocklist.py
++++ b/src/edgar13f/blocklist.py
+@@ -1,14 +1,14 @@
+-"""Holdings blocklist (hard rule 2).
++"""Holdings blocklist (hard rule 2; optional since owner ruling D4).
+ 
+-Redacts every information-table row that is (or could be) a gold ETF/trust, a
+-US energy-sector ETF, an S&P 500 index fund/ETF, or a UCITS copy of any of
+-them. Matching is case-insensitive over issuer name + title of class, plus a
+-CUSIP list. Over-dropping is acceptable; under-dropping is not. Applied by
+-`parse.parse_infotable` to each row before any other field is read, so a
+-blocked row never reaches the cache, a response, a log or a fixture.
++When redaction is on, drops every information-table row that is (or could be)
++a gold ETF/trust, a US energy-sector ETF, an S&P 500 index fund/ETF, or a
++UCITS copy of any of them. Matching is case-insensitive over issuer name +
++title of class, plus a CUSIP list. Over-dropping is acceptable; under-dropping
++is not. Applied to each row before any other field is read, so with redaction
++on a blocked row never reaches the cache or a response.
+ 
+-Redaction is ON unless $EDGAR13F_REDACT is exactly "off" (`redacting()`); the
+-list itself is the same either way.
++Redaction is OFF unless $EDGAR13F_REDACT is exactly "on" (`redacting()`); the
++list itself is the same either way and is never narrowed (ruling D2).
+ """
+ 
+ from __future__ import annotations
+@@ -82,8 +82,14 @@ BLOCKED_CUSIPS = frozenset(c.upper() for c in (
+ 
+ 
+ def redacting() -> bool:
+-    """The redaction switch: ON unless $EDGAR13F_REDACT is exactly "off"."""
+-    return os.environ.get("EDGAR13F_REDACT") != "off"
++    """The redaction switch: exactly "on" -> True; unset or exactly "off" -> False.
++    Any other value raises ValueError (the server reports it and exits at startup)."""
++    value = os.environ.get("EDGAR13F_REDACT")
++    if value is None or value == "off":
++        return False
++    if value == "on":
++        return True
++    raise ValueError(f'EDGAR13F_REDACT must be "on" or "off" (unset means off), not {value!r}')
+ 
+ 
+ def _norm(text: str | None) -> str:
+diff --git a/src/edgar13f/parse.py b/src/edgar13f/parse.py
+index 1091693..4b05db9 100644
+--- a/src/edgar13f/parse.py
++++ b/src/edgar13f/parse.py
+@@ -1,8 +1,9 @@
+ """Parsers for 13F XML documents (cover page and information table).
+ 
+-`parse_infotable` applies the blocklist to each row before reading any other
+-field of it; blocked rows are discarded immediately and never leave this module.
+-Only `redact=False` (EDGAR13F_REDACT=off, see `blocklist.redacting`) skips it.
++With `redact=True`, `parse_infotable` applies the blocklist to each row before
++reading any other field of it; blocked rows are discarded immediately and never
++leave this module. `EdgarSource` passes the switch (`blocklist.redacting`:
++True only when EDGAR13F_REDACT=on); the function's own default stays True.
+ """
+ 
+ from __future__ import annotations
+diff --git a/src/edgar13f/server.py b/src/edgar13f/server.py
+index 751f170..b630c3f 100644
+--- a/src/edgar13f/server.py
++++ b/src/edgar13f/server.py
+@@ -3,8 +3,8 @@
+ Uses the low-level MCP Python SDK 2.x `Server` so that argument validation stays
+ ours: unknown or malformed arguments become `invalid_argument` declines
+ (isError=false) as CONTRACTS §2/§6 require, instead of SDK-level errors.
+-Set EDGAR13F_FIXTURE_DIR to serve recorded fixtures instead of live EDGAR; it is
+-refused together with EDGAR13F_REDACT=off.
++Set EDGAR13F_FIXTURE_DIR to serve recorded fixtures instead of live EDGAR.
++EDGAR13F_REDACT must be "on", "off" or unset: anything else is a startup error.
+ """
+ 
+ from __future__ import annotations
+@@ -28,8 +28,6 @@ from .sources import EdgarSource, FixtureSource
+ def make_source():
+     fixtures = os.environ.get("EDGAR13F_FIXTURE_DIR")
+     if fixtures:
+-        if not blocklist.redacting():
+-            sys.exit("edgar13f: EDGAR13F_REDACT=off is not allowed with EDGAR13F_FIXTURE_DIR")
+         return FixtureSource(Path(fixtures))
+     cache = config.cache_dir()
+     return EdgarSource(SecClient(cache, config.user_agent()), cache)
+@@ -74,6 +72,10 @@ async def _serve() -> None:
+ 
+ 
+ def main() -> None:
++    try:
++        blocklist.redacting()  # validate the switch before anything else starts
++    except ValueError as exc:
++        sys.exit(f"edgar13f: {exc}")  # message on stderr, exit status 1
+     anyio.run(_serve)
+ 
+ 
+diff --git a/src/edgar13f/sources.py b/src/edgar13f/sources.py
+index 11e3e1a..df9b112 100644
+--- a/src/edgar13f/sources.py
++++ b/src/edgar13f/sources.py
+@@ -2,7 +2,7 @@
+ 
+ Both expose:
+   filings(cik, as_of[, periods]) -> list[Filing] | None   (None: CIK does not exist)
+-  rows(filing)        -> list[dict]            (information-table rows, blocklist applied)
++  rows(filing)        -> list[dict]   (information-table rows; blocklist applied first when redaction is on)
+ Visibility (§3) is enforced by the tools via `rules.visible`; EdgarSource also
+ uses it to avoid fetching anything about filings that are not visible.
+ """
+@@ -127,10 +127,12 @@ class EdgarSource:
+ 
+ 
+ class FixtureSource:
+-    """Recorded, blocklist-redacted fixtures: <dir>/<cik>/filings.json, rows/<acc>.json."""
++    """Recorded fixtures: <dir>/<cik>/filings.json, rows/<acc>.json. Fixtures may hold
++    blocklisted rows (ruling D4); with redaction on they are dropped before anything else."""
+ 
+     def __init__(self, root: Path) -> None:
+         self.root = root
++        self.redact = blocklist.redacting()
+         self.directory = FixtureDirectory(root)
+ 
+     def filings(self, cik: str, as_of: str, periods: tuple[str, ...] | None = None) -> list[Filing] | None:
+@@ -143,7 +145,10 @@ class FixtureSource:
+         path = self.root / f.cik / "rows" / f"{f.accession_number}.json"
+         if not path.exists():
+             raise LookupError(f"fixture rows missing for {f.accession_number}")
+-        return json.loads(path.read_text())
++        rows = json.loads(path.read_text())
++        if self.redact:
++            rows = [r for r in rows if not blocklist.is_blocked(r["name_of_issuer"], r["title_of_class"], r["cusip"])]
++        return rows
+ 
+ 
+ class FixtureDirectory:

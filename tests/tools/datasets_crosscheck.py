@@ -316,7 +316,7 @@ def run(args) -> None:
 
 def main() -> None:
     if not blocklist.redacting():
-        sys.exit("refusing to run with redaction switched off (CLAUDE.md rule 2)")
+        sys.exit("this tool measures redacted output: run it with EDGAR13F_REDACT=on")
     p = argparse.ArgumentParser()
     p.add_argument("cmd", choices=["download", "run"])
     p.add_argument("--data", type=Path, required=True)
