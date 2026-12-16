@@ -65,7 +65,7 @@ def answer(a) -> None:
     import edgar13f
 
     if not getattr(blocklist, "redacting", lambda: True)():
-        sys.exit("refusing to run with redaction switched off (CLAUDE.md rule 2)")
+        sys.exit("this tool measures redacted output: run it with EDGAR13F_REDACT=on")
     a.cache.mkdir(parents=True, exist_ok=True)
     src = EdgarSource(SecClient(a.cache, config.user_agent()), a.cache)
     log = a.cache / "requests.log"

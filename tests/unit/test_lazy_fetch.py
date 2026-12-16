@@ -89,7 +89,7 @@ def _source(tmp_path, root, cik: str, layout: str) -> tuple[EdgarSource, FakeEdg
     fake = FakeEdgar(cik, filings, *LAYOUTS[layout])
     cache = tmp_path / layout / root.name / cik
     if (root / cik / "rows").exists():
-        shutil.copytree(root / cik / "rows", cache / "rows")
+        shutil.copytree(root / cik / "rows", cache / "rows-unredacted")  # the default (redaction off) rows cache
     return EdgarSource(fake, cache), fake
 
 

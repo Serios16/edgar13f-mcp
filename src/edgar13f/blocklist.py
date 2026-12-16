@@ -1,14 +1,14 @@
-"""Holdings blocklist (hard rule 2).
+"""Holdings blocklist (hard rule 2; optional since owner ruling D4).
 
-Redacts every information-table row that is (or could be) a gold ETF/trust, a
-US energy-sector ETF, an S&P 500 index fund/ETF, or a UCITS copy of any of
-them. Matching is case-insensitive over issuer name + title of class, plus a
-CUSIP list. Over-dropping is acceptable; under-dropping is not. Applied by
-`parse.parse_infotable` to each row before any other field is read, so a
-blocked row never reaches the cache, a response, a log or a fixture.
+When redaction is on, drops every information-table row that is (or could be)
+a gold ETF/trust, a US energy-sector ETF, an S&P 500 index fund/ETF, or a
+UCITS copy of any of them. Matching is case-insensitive over issuer name +
+title of class, plus a CUSIP list. Over-dropping is acceptable; under-dropping
+is not. Applied to each row before any other field is read, so with redaction
+on a blocked row never reaches the cache or a response.
 
-Redaction is ON unless $EDGAR13F_REDACT is exactly "off" (`redacting()`); the
-list itself is the same either way.
+Redaction is OFF unless $EDGAR13F_REDACT is exactly "on" (`redacting()`); the
+list itself is the same either way and is never narrowed (ruling D2).
 """
 
 from __future__ import annotations
@@ -82,8 +82,14 @@ BLOCKED_CUSIPS = frozenset(c.upper() for c in (
 
 
 def redacting() -> bool:
-    """The redaction switch: ON unless $EDGAR13F_REDACT is exactly "off"."""
-    return os.environ.get("EDGAR13F_REDACT") != "off"
+    """The redaction switch: exactly "on" -> True; unset or exactly "off" -> False.
+    Any other value raises ValueError (the server reports it and exits at startup)."""
+    value = os.environ.get("EDGAR13F_REDACT")
+    if value is None or value == "off":
+        return False
+    if value == "on":
+        return True
+    raise ValueError(f'EDGAR13F_REDACT must be "on" or "off" (unset means off), not {value!r}')
 
 
 def _norm(text: str | None) -> str:

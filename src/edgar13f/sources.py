@@ -2,7 +2,7 @@
 
 Both expose:
   filings(cik, as_of[, periods]) -> list[Filing] | None   (None: CIK does not exist)
-  rows(filing)        -> list[dict]            (information-table rows, blocklist applied)
+  rows(filing)        -> list[dict]   (information-table rows; blocklist applied first when redaction is on)
 Visibility (§3) is enforced by the tools via `rules.visible`; EdgarSource also
 uses it to avoid fetching anything about filings that are not visible.
 """
@@ -127,10 +127,12 @@ class EdgarSource:
 
 
 class FixtureSource:
-    """Recorded, blocklist-redacted fixtures: <dir>/<cik>/filings.json, rows/<acc>.json."""
+    """Recorded fixtures: <dir>/<cik>/filings.json, rows/<acc>.json. Fixtures may hold
+    blocklisted rows (ruling D4); with redaction on they are dropped before anything else."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
+        self.redact = blocklist.redacting()
         self.directory = FixtureDirectory(root)
 
     def filings(self, cik: str, as_of: str, periods: tuple[str, ...] | None = None) -> list[Filing] | None:
@@ -143,7 +145,10 @@ class FixtureSource:
         path = self.root / f.cik / "rows" / f"{f.accession_number}.json"
         if not path.exists():
             raise LookupError(f"fixture rows missing for {f.accession_number}")
-        return json.loads(path.read_text())
+        rows = json.loads(path.read_text())
+        if self.redact:
+            rows = [r for r in rows if not blocklist.is_blocked(r["name_of_issuer"], r["title_of_class"], r["cusip"])]
+        return rows
 
 
 class FixtureDirectory:

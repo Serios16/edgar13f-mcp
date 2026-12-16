@@ -3,8 +3,8 @@
 Uses the low-level MCP Python SDK 2.x `Server` so that argument validation stays
 ours: unknown or malformed arguments become `invalid_argument` declines
 (isError=false) as CONTRACTS §2/§6 require, instead of SDK-level errors.
-Set EDGAR13F_FIXTURE_DIR to serve recorded fixtures instead of live EDGAR; it is
-refused together with EDGAR13F_REDACT=off.
+Set EDGAR13F_FIXTURE_DIR to serve recorded fixtures instead of live EDGAR.
+EDGAR13F_REDACT must be "on", "off" or unset: anything else is a startup error.
 """
 
 from __future__ import annotations
@@ -28,8 +28,6 @@ from .sources import EdgarSource, FixtureSource
 def make_source():
     fixtures = os.environ.get("EDGAR13F_FIXTURE_DIR")
     if fixtures:
-        if not blocklist.redacting():
-            sys.exit("edgar13f: EDGAR13F_REDACT=off is not allowed with EDGAR13F_FIXTURE_DIR")
         return FixtureSource(Path(fixtures))
     cache = config.cache_dir()
     return EdgarSource(SecClient(cache, config.user_agent()), cache)
@@ -74,6 +72,10 @@ async def _serve() -> None:
 
 
 def main() -> None:
+    try:
+        blocklist.redacting()  # validate the switch before anything else starts
+    except ValueError as exc:
+        sys.exit(f"edgar13f: {exc}")  # message on stderr, exit status 1
     anyio.run(_serve)
 
 

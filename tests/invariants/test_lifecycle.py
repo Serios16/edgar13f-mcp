@@ -177,7 +177,7 @@ def cache_problems(cache: Path, inflate: int = 1) -> list[str]:
         elif rel.startswith("http/"):
             if by_key.get(path.name) != path.read_bytes():
                 problems.append(f"HTTP cache entry not byte-identical to the body served: {rel}")
-        elif rel.startswith("rows/"):
+        elif rel.startswith(("rows/", "rows-unredacted/")):  # default since v2.0.0: rows-unredacted/
             acc = path.name.removesuffix(".json")
             try:
                 rows = json.loads(path.read_text())
@@ -305,7 +305,7 @@ def test_planted_server_dying_on_malformed_line_is_caught(tmp_path):
 def test_signal_mid_call_clean_error_whole_cache_fresh_start(tmp_path, sig):
     problems, seen = mid_call_problems(tmp_path, sig)
     assert problems == [], problems
-    assert (tmp_path / "cache" / "rows").exists(), "the kill must land after a rows file was written"
+    assert (tmp_path / "cache" / "rows-unredacted").exists(), "the kill must land after a rows file was written"
 
 
 def test_planted_server_ignoring_sigterm_is_caught(tmp_path):

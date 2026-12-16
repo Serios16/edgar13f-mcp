@@ -65,10 +65,13 @@ Never turn a decline into a guessed answer.
 * Long positions only; no short positions. Data can lag the quarter end by up to 45 days, and
   amendments can come months later.
 * No prices, charts or performance figures.
-* Redaction is on by default: rows for gold ETFs/trusts, US energy-sector ETFs, S&P 500 index
-  funds/ETFs and UCITS copies are removed, with some over-matching (e.g. "SPDR S&P" funds). A
-  removed CUSIP returns `ok` with no rows, so absence of a row is not proof of no holding. Only
-  the server's operator can change this, with `EDGAR13F_REDACT=off`; do not ask for it.
+* Redaction is off by default (since v2.0.0): every holdings row is returned. The server's
+  operator can turn it on with `EDGAR13F_REDACT=on`; rows for gold ETFs/trusts, US
+  energy-sector ETFs, S&P 500 index funds/ETFs and UCITS copies are then removed, with some
+  over-matching (e.g. "SPDR S&P" funds), and a removed CUSIP returns `ok` with no rows. You
+  cannot see the setting from a response, so on a server you do not operate, an `ok` answer
+  with no row for such an instrument is not proof of no holding. Servers older than v2.0.0
+  redact unless the operator set `EDGAR13F_REDACT=off`.
 * Every response carries the disclaimer; keep its meaning when you answer.
 
 ## Not advice

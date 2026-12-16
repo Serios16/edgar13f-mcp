@@ -67,13 +67,13 @@ Environment variables:
   does not contact sec.gov.
 * `EDGAR13F_CACHE_DIR`: the on-disk cache. The default is `$XDG_CACHE_HOME/edgar13f` (or
   `~/.cache/edgar13f`), then a private per-user temp dir. The server writes nowhere else.
-* `EDGAR13F_REDACT`: set to exactly `off` to return the rows that are redacted by default (see
-  Limits). Any other value, or none, keeps redaction on.
+* `EDGAR13F_REDACT`: redaction is off by default. Set it to exactly `on` to remove the rows
+  described under Limits. Unset or exactly `off` means off; any other value is an error and
+  the server exits at startup.
 * `EDGAR13F_AGENT_MODE`: set to exactly `on` to cap unnarrowed holdings and diff answers at the
   50 largest positions (see [Agent use](#agent-use-addendum-a)). Unset, every v1 call answers
-  byte for byte as in v1.1.0.
-* `EDGAR13F_FIXTURE_DIR`: serve recorded fixtures instead of EDGAR (used by the tests; refused
-  together with `EDGAR13F_REDACT=off`).
+  byte for byte as in v1.1.0 (for the same redaction setting).
+* `EDGAR13F_FIXTURE_DIR`: serve recorded fixtures instead of EDGAR (used by the tests).
 
 SEC access follows the fair-access policy. Across processes that share a cache dir, request
 starts are spaced at least 0.25 s apart (under 5 per second). 403/429/5xx responses and HTML
@@ -125,8 +125,8 @@ The extensions are meant for LLM agents, which usually start from a name and can
   is never split, so a manager that files many rows per position can still return many rows; use
   `issuer` or `cusip` for one security.
 * The new parameters only filter or order rows. Citations (`accession_number`,
-  `source_accessions`, `filing_date`) and point-in-time behaviour are unchanged, and redaction
-  happens before any filter.
+  `source_accessions`, `filing_date`) and point-in-time behaviour are unchanged, and redaction,
+  when it is on, happens before any filter.
 * `find_manager` matches every current and former EDGAR name, returns EDGAR's current name, and
   is therefore not point-in-time for names. Its first call on an empty cache reads EDGAR's
   quarterly form indexes since 1993 (about a minute, once per cache directory); later calls take
@@ -157,19 +157,22 @@ is not in the contracts.
   `"long"` is declined.
 * **Lag.** Reports are due up to 45 days after quarter end, and amendments can arrive months
   later. An answer is only as current as what was filed by `as_of`.
-* **Redaction.** By default, rows for gold ETFs/trusts, US energy-sector ETFs, S&P 500 index
-  funds/ETFs, and UCITS copies of these are removed when the information table is parsed,
-  because the author keeps a separate study blind to these instruments. They are then never
-  returned, cached or logged. Matching uses issuer-name and title patterns plus a CUSIP list,
-  and deliberately errs toward removing too much. Some ordinary securities are dropped too. Two
-  concrete cases cost graded points: every "SPDR S&P ..." fund (any SPDR fund that names S&P,
-  not only S&P 500 ones), and bonds of issuers named like a trust or fund whose class title
-  carries a ".500" coupon (e.g. "5.500% NOTES"). An energy company whose class title says
-  "UNIT" is another. Ruling D2 forbids narrowing the list to recover such points. A query for a
-  removed CUSIP returns `ok` with no rows. Redaction applies to holdings rows; `find_manager`
-  returns entity names unfiltered (ruling N1). To switch redaction off, set `EDGAR13F_REDACT=off` (exactly
-  `off`); rows read that way are cached in a separate directory and never served once
-  redaction is back on. See `CLAUDE.md` rule 2 and ruling D2 in `REGISTER.md`.
+* **Redaction (optional, off by default since v2.0.0).** Every holdings row is returned unless
+  you start the server with `EDGAR13F_REDACT=on` (exactly `on`; unset or `off` means off, and
+  any other value stops the server at startup with an error). It existed because the author
+  kept a separate study blind to these instruments; that study has ended (ruling D4). With it
+  on, rows for gold ETFs/trusts, US energy-sector ETFs, S&P 500 index funds/ETFs, and UCITS
+  copies of these are removed before anything else is done with them, and are never returned.
+  Matching uses issuer-name and title patterns plus a CUSIP list, and deliberately errs toward
+  removing too much, so some ordinary securities are dropped too: every "SPDR S&P ..." fund
+  (any SPDR fund that names S&P), bonds of issuers named like a trust or fund whose class
+  title carries a ".500" coupon (e.g. "5.500% NOTES"), and an energy company whose class title
+  says "UNIT". The list is never narrowed (ruling D2). With it on, a query for a removed CUSIP
+  returns `ok` with no rows. `find_manager` returns entity names unfiltered either way (ruling
+  N1). Redacted and unredacted rows are cached in separate directories, so changing the
+  setting never serves rows cached under the other one. **Upgrading from 1.x:** 1.x redacted
+  unless `EDGAR13F_REDACT=off`; to keep that behaviour, set `EDGAR13F_REDACT=on`. See
+  `CLAUDE.md` rule 2 and rulings D2, D4 and D5 in `REGISTER.md`.
 * The server does not cover pre-2013 text-format 13F filings, and it has no prices, charts or
   performance figures.
 
@@ -222,6 +225,11 @@ aggregates. **v1.2.2**, the first release on PyPI, changes only the packaging: i
 
 Both generated misses come from ruling D2: the blocklist removes rows the grader expected (see
 Limits for the two known over-match patterns). D2 forbids narrowing the list to win them back.
+
+Gates 1 to 5 and the out-of-sample run below graded the server with redaction on, the default
+before v2.0.0.
+
+Gate 6 (redaction off), run 1 on v1.2.2 with redact=off, 2026-12-13: PASS, generated 700/700, new stratum of formerly redacted holdings 240/240, 0 leaks (REPORTED: private evaluation run). Run 2 on the 2.0.0 release commit is pending.
 
 **Out of sample.** On filings dated 2025-09 to 2026-08, outside the window the frozen evaluation
 covers (as_of up to 2025-08-27), all primary gates PASS: generated 699 / 700, 0 leakage

@@ -1,6 +1,8 @@
-"""Stage 3 (a): with EDGAR13F_REDACT unset, every tool response over every recorded and
-synthetic fixture is byte-identical to v1.0.0. The golden was written by the v1.0.0 source
-(`tests/tools/fixture_golden.py`); it holds hashes only."""
+"""Every tool response over every recorded and synthetic fixture is byte-identical to v1.0.0,
+with EDGAR13F_REDACT unset (off, the v2.0.0 default) and with it "on": the recorded fixtures
+hold no blocklisted row (pinned in tests/invariants/test_blocklist.py), so the switch cannot
+change them. The golden was written by the v1.0.0 source (`tests/tools/fixture_golden.py`);
+it holds hashes only."""
 
 import json
 from collections import Counter
@@ -38,6 +40,12 @@ def test_grid_covers_every_outcome():
 
 
 def test_responses_byte_identical_to_v1_0_with_switch_unset():
+    got, want = fg.compute(fg.grid()), _golden()["responses"]
+    assert [i for i, (a, b) in enumerate(zip(got, want)) if a != b] == []
+
+
+def test_responses_byte_identical_to_v1_0_with_redaction_on(monkeypatch):
+    monkeypatch.setenv("EDGAR13F_REDACT", "on")
     got, want = fg.compute(fg.grid()), _golden()["responses"]
     assert [i for i, (a, b) in enumerate(zip(got, want)) if a != b] == []
 

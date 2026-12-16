@@ -164,7 +164,7 @@ def measure(cik: str, period: str, as_of: str) -> dict:
 
 def main() -> None:
     if not getattr(blocklist, "redacting", lambda: True)():  # v1.0.0 has no switch (always on)
-        sys.exit("refusing to run with redaction switched off (CLAUDE.md rule 2)")
+        sys.exit("this tool measures redacted output: run it with EDGAR13F_REDACT=on")
     p = argparse.ArgumentParser()
     p.add_argument("--zip", type=Path)
     p.add_argument("--ciks", help="comma-separated CIKs to measure instead of picking from --zip")

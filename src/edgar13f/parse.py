@@ -1,8 +1,9 @@
 """Parsers for 13F XML documents (cover page and information table).
 
-`parse_infotable` applies the blocklist to each row before reading any other
-field of it; blocked rows are discarded immediately and never leave this module.
-Only `redact=False` (EDGAR13F_REDACT=off, see `blocklist.redacting`) skips it.
+With `redact=True`, `parse_infotable` applies the blocklist to each row before
+reading any other field of it; blocked rows are discarded immediately and never
+leave this module. `EdgarSource` passes the switch (`blocklist.redacting`:
+True only when EDGAR13F_REDACT=on); the function's own default stays True.
 """
 
 from __future__ import annotations

@@ -1,0 +1,8 @@
+$ EDGAR13F_REDACT=<value> python -m edgar13f.server < /dev/null   (stage 7, 2026-12-16; EDGAR13F_FIXTURE_DIR=tests/fixtures/synthetic, offline)
+value=ON  exit=1  stdout_bytes=0  stderr: edgar13f: EDGAR13F_REDACT must be "on" or "off" (unset means off), not 'ON'
+value=''  exit=1  stdout_bytes=0  stderr: edgar13f: EDGAR13F_REDACT must be "on" or "off" (unset means off), not ''
+value=1  exit=1  stdout_bytes=0  stderr: edgar13f: EDGAR13F_REDACT must be "on" or "off" (unset means off), not '1'
+value=\ off  exit=1  stdout_bytes=0  stderr: edgar13f: EDGAR13F_REDACT must be "on" or "off" (unset means off), not ' off'
+value=on  exit=0  (stdin closed at once: clean exit)
+value=off  exit=0  (stdin closed at once: clean exit)
+unset  exit=0  (stdin closed at once: clean exit)

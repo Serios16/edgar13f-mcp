@@ -36,7 +36,7 @@ jobs:
         run: python -m pytest -q tests/unit
       - name: Leakage invariant suite (>=100 cases, mutant + no-op controls)
         run: python -m pytest -q tests/invariants/test_leakage.py
-      - name: Blocklist tests
+      - name: Blocklist tests (EDGAR13F_REDACT=on invariants, switch semantics, on-path guard over stdio)
         run: python -m pytest -q tests/invariants/test_blocklist.py
       - name: Size budget (<=1500 lines in src/, <=250 per file)
         run: python tests/checks/size_budget.py .
